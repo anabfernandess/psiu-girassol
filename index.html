@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>psiu_girassol.py -- 03/12</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #07090b;
+      color: #d4d4d4;
+      font-family: "SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace;
+      overflow: hidden;
+    }
+
+    .frame {
+      width: 100%;
+      max-width: 480px;
+      height: 100%;
+      margin: 0 auto;
+      background: #0a0d10;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Topo: Cena em Alta Resolução + Malha LED Fina */
+    .canvas-wrapper {
+      position: relative;
+      width: 100%;
+      height: 57%;
+      background: #06080a;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Malha LED nítida de alta densidade */
+    .led-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(
+        circle at center,
+        rgba(6, 8, 10, 0) 52%,
+        rgba(6, 8, 10, 0.88) 70%
+      );
+      background-size: 3.5px 3.5px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* Vinheta sutil nas bordas para dar profundidade */
+    .vignette {
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .hud-top {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      font-size: 11px;
+      color: rgba(255, 248, 225, 0.95);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+      z-index: 3;
+    }
+
+    .audio-btn {
+      pointer-events: auto;
+      background: rgba(10, 13, 16, 0.72);
+      border: 1px solid rgba(255, 217, 102, 0.5);
+      color: #ffe082;
+      font-family: inherit;
+      font-size: 11px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .audio-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Barra intermediária limpa */
+    .divider-bar {
+      height: 30px;
+      background: #101417;
+      border-top: 1px solid #1e252b;
+      border-bottom: 1px solid #1e252b;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #9aa5b1;
+      flex-shrink: 0;
+    }
+
+    .divider-bar .file-name {
+      color: #f1f5f9;
+      font-weight: 600;
+    }
+
+    .divider-bar .status-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #8ce99a;
+    }
+
+    .divider-bar .status-dot::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #51cf66;
+      box-shadow: 0 0 8px #51cf66;
+    }
+
+    /* Base: Código Python visível e rolável */
+    .code-panel {
+      flex: 1;
+      min-height: 0;
+      background: #0a0d10;
+      padding: 12px 14px 80px 14px;
+      overflow-y: auto;
+      font-size: 11.5px;
+      line-height: 1.65;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .code-panel::-webkit-scrollbar {
+      display: none;
+    }
+
+    .code-line {
+      display: flex;
+      gap: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin-bottom: 2px;
+    }
+
+    .line-num {
+      color: #45505b;
+      user-select: none;
+      min-width: 24px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .c-comment { color: #98c379; font-style: italic; }
+    .c-kw { color: #c792ea; }
+    .c-fn { color: #82aaff; }
+    .c-str { color: #ffd966; }
+    .c-num { color: #f78c6c; }
+    .c-var { color: #d6deeb; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="canvas-wrapper" id="wrapper">
+      <canvas id="scene"></canvas>
+      <div class="led-grid"></div>
+      <div class="vignette"></div>
+      <div class="hud-top">
+        <button class="audio-btn" id="audioToggle">♪ tocar "Psiu"</button>
+        <span id="timerLabel">• t: 03.12s</span>
+      </div>
+    </div>
+
+    <div class="divider-bar">
+      <span class="file-name">psiu_girassol.py</span>
+      <span class="status-dot">running • 60 fps</span>
+    </div>
+
+    <div class="code-panel" id="codePanel"></div>
+  </div>
+
+  <audio id="bgMusic" loop preload="auto">
+    <source src="psiu.mp3" type="audio/mpeg" />
+  </audio>
+
+  <script>
+    // ==========================================
+    // 1. CONTROLE DE ÁUDIO
+    // ==========================================
+    const audioBtn = document.getElementById("audioToggle");
+    const bgMusic = document.getElementById("bgMusic");
+    let isPlaying = false;
+
+    audioBtn.addEventListener("click", () => {
+      if (!isPlaying) {
+        bgMusic.play().then(() => {
+          isPlaying = true;
+          audioBtn.textContent = '❚❚ "Psiu" tocando';
+        }).catch(() => {
+          audioBtn.textContent = "♪ adicione psiu.mp3";
+        });
+      } else {
+        bgMusic.pause();
+        isPlaying = false;
+        audioBtn.textContent = '♪ tocar "Psiu"';
+      }
+    });
+
+    // ==========================================
+    // 2. CÓDIGO PYTHON ROLANDO EMBAIXO
+    // ==========================================
+    const pythonLines = [
+      { n: 618, html: `<span class="c-kw">import</span> <span class="c-var">numpy</span> <span class="c-kw">as</span> <span class="c-var">np</span>` },
+      { n: 619, html: `` },
+      { n: 620, html: `<span class="c-comment"># Me perdoa por ter perdido a hora naquele 03/12.</span>` },
+      { n: 621, html: `<span class="c-comment"># O relógio pode ter me traído, mas a memória, jamais.</span>` },
+      { n: 622, html: `<span class="c-comment">#</span>` },
+      { n: 623, html: `<span class="c-comment"># É curioso como o tempo muda tantas coisas,</span>` },
+      { n: 624, html: `<span class="c-comment"># mas não muda a ternura com que guardamos certas pessoas.</span>` },
+      { n: 625, html: `<span class="c-comment">#</span>` },
+      { n: 626, html: `<span class="c-comment"># Se eu pudesse, plantaria girassóis por todo o caminho</span>` },
+      { n: 627, html: `<span class="c-comment"># que ainda tens a percorrer, para que nunca te faltasse luz.</span>` },
+      { n: 628, html: `<span class="c-comment">#</span>` },
+      { n: 629, html: `<span class="c-comment"># Que privilégio o meu ter conhecido uma versão tua</span>` },
+      { n: 630, html: `<span class="c-comment"># que ainda sonhava com tantas das coisas</span>` },
+      { n: 631, html: `<span class="c-comment"># que hoje te vejo conquistar.</span>` },
+      { n: 632, html: `<span class="c-comment">#</span>` },
+      { n: 633, html: `<span class="c-comment"># De longe, mas com o mesmo carinho de outrora,</span>` },
+      { n: 634, html: `<span class="c-comment"># continuo aplaudindo cada florescer teu.</span>` },
+      { n: 635, html: `<span class="c-comment">#</span>` },
+      { n: 636, html: `<span class="c-comment"># Hoje, o sol é todo teu.</span>` },
+      { n: 637, html: `<span class="c-comment"># Parabéns pelo TCC, meu eterno amor.</span>` },
+      { n: 638, html: `` },
+      { n: 639, html: `<span class="c-kw">def</span> <span class="c-fn">bloom_sunflowers</span>(<span class="c-var">self</span>, <span class="c-var">t</span>, <span class="c-var">data</span>=<span class="c-str">"03/12"</span>, <span class="c-var">estado</span>=<span class="c-str">"PB"</span>):` },
+      { n: 640, html: `    <span class="c-var">garden</span> = [<span class="c-fn">Sunflower</span>(<span class="c-var">i</span>, <span class="c-var">target</span>=(<span class="c-var">X_PB</span>, <span class="c-var">Y_PB</span>)) <span class="c-kw">for</span> <span class="c-var">i</span> <span class="c-kw">in</span> <span class="c-fn">range</span>(<span class="c-num">4</span>)]` },
+      { n: 641, html: `    <span class="c-var">wind</span> = <span class="c-var">np</span>.<span class="c-fn">sin</span>(<span class="c-var">t</span> * <span class="c-num">1.05</span>) * <span class="c-num">10.5</span>` },
+      { n: 642, html: `    <span class="c-kw">for</span> <span class="c-var">flower</span> <span class="c-kw">in</span> <span class="c-var">garden</span>:` },
+      { n: 643, html: `        <span class="c-var">flower</span>.<span class="c-fn">sway</span>(<span class="c-var">wind</span>)` },
+      { n: 644, html: `        <span class="c-var">particles</span>.<span class="c-fn">spawn</span>(<span class="c-var">flower.pos</span>, <span class="c-var">color</span>=<span class="c-str">"#FFD700"</span>)` },
+      { n: 645, html: `` },
+      { n: 646, html: `    <span class="c-kw">if</span> <span class="c-var">t</span> >= <span class="c-var">T_CONQUISTA</span>:` },
+      { n: 647, html: `        <span class="c-fn">print</span>(<span class="c-str">"03/12 • Hoje, o sol é todo teu. Parabéns pelo TCC, meu eterno amor."</span>)` },
+      { n: 648, html: `        <span class="c-kw">return</span> <span class="c-kw">True</span>` }
+    ];
+
+    const codePanel = document.getElementById("codePanel");
+    const repeatedLines = [...pythonLines, { n: "", html: "" }, ...pythonLines];
+
+    repeatedLines.forEach((line) => {
+      const row = document.createElement("div");
+      row.className = "code-line";
+      row.innerHTML = `<span class="line-num">${line.n}</span><span>${line.html}</span>`;
+      codePanel.appendChild(row);
+    });
+
+    let scrollPos = 0;
+    let isPaused = false;
+
+    codePanel.addEventListener("touchstart", () => { isPaused = true; }, { passive: true });
+    codePanel.addEventListener("touchend", () => {
+      setTimeout(() => { isPaused = false; }, 2200);
+    });
+    codePanel.addEventListener("mouseenter", () => { isPaused = true; });
+    codePanel.addEventListener("mouseleave", () => { isPaused = false; });
+
+    setInterval(() => {
+      if (!isPaused && codePanel.scrollHeight > codePanel.clientHeight) {
+        scrollPos += 0.18;
+        if (scrollPos >= codePanel.scrollHeight / 2) {
+          scrollPos = 0;
+        }
+        codePanel.scrollTop = scrollPos;
+      } else {
+        scrollPos = codePanel.scrollTop;
+      }
+    }, 30);
+
+    // ==========================================
+    // 3. CENA EM ALTA RESOLUÇÃO (420x480 NÍTIDO)
+    // ==========================================
+    const wrapper = document.getElementById("wrapper");
+    const canvas = document.getElementById("scene");
+    const bctx = canvas.getContext("2d", { alpha: false });
+    const timerLabel = document.getElementById("timerLabel");
+
+    let W = 420;
+    let H = 480;
+
+    function resize() {
+      const rect = wrapper.getBoundingClientRect();
+      W = 420;
+      H = Math.max(240, Math.round(W * (rect.height / Math.max(1, rect.width))));
+      canvas.width = W;
+      canvas.height = H;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const particles = Array.from({ length: 65 }, (_, i) => ({
+      phase: i / 65,
+      speed: 0.028 + (i % 9) * 0.005,
+      drift: (i * 1.9) % (Math.PI * 2),
+      size: i % 5 === 0 ? 3.2 : 1.9,
+      originIdx: i % 4
+    }));
+
+    const backPetals = Array.from({ length: 28 }, (_, i) => ({
+      angle: (i / 28) * Math.PI * 2,
+      lenScale: 0.93 + Math.sin(i * 4.1) * 0.08
+    }));
+
+    const frontPetals = Array.from({ length: 24 }, (_, i) => ({
+      angle: (i / 24) * Math.PI * 2 + 0.13,
+      lenScale: 0.92 + Math.cos(i * 3.3) * 0.08
+    }));
+
+    function drawLeaf(c, x, y, angle, scale) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(angle);
+      c.scale(scale, scale);
+
+      const grad = c.createLinearGradient(0, 0, 56, 12);
+      grad.addColorStop(0, "#193312");
+      grad.addColorStop(0.5, "#366624");
+      grad.addColorStop(1, "#6ca33e");
+
+      c.fillStyle = grad;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.bezierCurveTo(16, -18, 40, -14, 58, 0);
+      c.bezierCurveTo(40, 15, 16, 18, 0, 0);
+      c.fill();
+
+      c.strokeStyle = "rgba(205, 240, 140, 0.55)";
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(4, 0);
+      c.quadraticCurveTo(28, -2, 52, 0);
+      c.stroke();
+
+      c.restore();
+    }
+
+    function drawSunflower(c, cfg, t) {
+      const sway = Math.sin(t * 1.05 + cfg.phase) * cfg.swayAmp + Math.sin(t * 0.42 + cfg.phase) * (cfg.swayAmp * 0.4);
+      const baseX = cfg.baseX;
+      const baseY = H + 6;
+      const headX = baseX + sway;
+      const headY = cfg.headY + Math.abs(sway) * 0.22;
+      const s = cfg.scale;
+
+      const stemGrad = c.createLinearGradient(baseX - 6 * s, 0, baseX + 6 * s, 0);
+      stemGrad.addColorStop(0, "#1a3312");
+      stemGrad.addColorStop(0.55, "#42732b");
+      stemGrad.addColorStop(1, "#7cb34d");
+      c.strokeStyle = stemGrad;
+      c.lineWidth = 6.5 * s;
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(baseX, baseY);
+      c.quadraticCurveTo(baseX + sway * 0.35, (baseY + headY) * 0.52, headX, headY + 14 * s);
+      c.stroke();
+
+      const midX = baseX + sway * 0.46;
+      const midY = (baseY + headY) * 0.54;
+      drawLeaf(c, midX - 2 * s, midY - 12 * s, -2.55 + sway * 0.012, 0.92 * s);
+      drawLeaf(c, midX + 2 * s, midY + 18 * s, -0.45 + sway * 0.01, 1.02 * s);
+      if (cfg.isHero) {
+        drawLeaf(c, headX - 2 * s, headY + 34 * s, -2.35 + sway * 0.015, 0.78 * s);
+      }
+
+      c.save();
+      c.translate(headX, headY);
+      c.rotate(sway * 0.011 + cfg.tilt);
+      c.scale(s, s);
+
+      const flowerAura = c.createRadialGradient(0, 0, 12, 0, 0, 68);
+      flowerAura.addColorStop(0, "rgba(255, 215, 70, 0.38)");
+      flowerAura.addColorStop(1, "rgba(255, 215, 70, 0)");
+      c.fillStyle = flowerAura;
+      c.beginPath();
+      c.arc(0, 0, 68, 0, Math.PI * 2);
+      c.fill();
+
+      backPetals.forEach((p, idx) => {
+        const flutter = Math.sin(t * 2.2 + idx + cfg.phase) * 0.032;
+        c.save();
+        c.rotate(p.angle + flutter);
+        const len = 52 * p.lenScale;
+        const pGrad = c.createLinearGradient(12, 0, len, 0);
+        pGrad.addColorStop(0, "#a85d00");
+        pGrad.addColorStop(0.45, "#f29d00");
+        pGrad.addColorStop(1, "#ffde42");
+        c.fillStyle = pGrad;
+        c.beginPath();
+        c.moveTo(12, 0);
+        c.quadraticCurveTo(len * 0.55, -7.2, len, 0);
+        c.quadraticCurveTo(len * 0.55, 7.2, 12, 0);
+        c.fill();
+        c.restore();
+      });
+
+      frontPetals.forEach((p, idx) => {
+        const flutter = Math.cos(t * 2.5 + idx + cfg.phase) * 0.032;
+        c.save();
+        c.rotate(p.angle + flutter);
+        const len = 45 * p.lenScale;
+        const pGrad = c.createLinearGradient(10, 0, len, 0);
+        pGrad.addColorStop(0, "#c77400");
+        pGrad.addColorStop(0.5, "#ffbc14");
+        pGrad.addColorStop(1, "#fff37a");
+        c.fillStyle = pGrad;
+        c.beginPath();
+        c.moveTo(10, 0);
+        c.quadraticCurveTo(len * 0.55, -6.2, len, 0);
+        c.quadraticCurveTo(len * 0.55, 6.2, 10, 0);
+        c.fill();
+        c.restore();
+      });
+
+      const coreGrad = c.createRadialGradient(-3, -3, 2, 0, 0, 20);
+      coreGrad.addColorStop(0, "#1c0e05");
+      coreGrad.addColorStop(0.62, "#3b1f0b");
+      coreGrad.addColorStop(0.88, "#6b3c14");
+      coreGrad.addColorStop(1, "#ad671c");
+      c.fillStyle = coreGrad;
+      c.beginPath();
+      c.arc(0, 0, 19.5, 0, Math.PI * 2);
+      c.fill();
+
+      const goldenAngle = 2.39996323;
+      for (let k = 0; k < 95; k++) {
+        const r = Math.sqrt(k / 95) * 17.5;
+        const theta = k * goldenAngle;
+        c.fillStyle = k > 68 ? "rgba(248, 190, 70, 0.85)" : "rgba(145, 88, 34, 0.72)";
+        c.beginPath();
+        c.arc(Math.cos(theta) * r, Math.sin(theta) * r, 0.95, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      c.restore();
+
+      return { headX, headY };
+    }
+
+    function drawBird(c, bx, by, t) {
+      c.save();
+      c.translate(bx, by);
+      c.scale(2.55, 2.55);
+
+      const breathe = Math.sin(t * 2.6) * 0.42;
+      const lookUp = Math.sin(t * 0.65) > 0.35 ? -0.18 : 0.03;
+      const headAngle = lookUp + Math.sin(t * 1.9) * 0.05;
+      const tailBob = Math.sin(t * 1.8) * 0.06;
+
+      c.fillStyle = "rgba(15, 8, 4, 0.55)";
+      c.beginPath();
+      c.ellipse(0, 0.4, 6.8, 1.5, 0, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = "#26160c";
+      c.lineWidth = 1.05;
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(-2.2, 0.3);
+      c.lineTo(-2.6, -4.2);
+      c.moveTo(-3.4, 0.5);
+      c.lineTo(-1.4, 0.4);
+      c.moveTo(2.0, 0.3);
+      c.lineTo(1.5, -4.2);
+      c.moveTo(0.8, 0.5);
+      c.lineTo(2.8, 0.4);
+      c.stroke();
+
+      c.save();
+      c.translate(4.5, -6.5 + breathe);
+      c.rotate(tailBob);
+      const tailGrad = c.createLinearGradient(0, 0, 14, 4);
+      tailGrad.addColorStop(0, "#4a3522");
+      tailGrad.addColorStop(1, "#291c11");
+      c.fillStyle = tailGrad;
+      c.beginPath();
+      c.moveTo(0, -1.6);
+      c.lineTo(14.5, 2.2);
+      c.lineTo(13.8, 4.3);
+      c.lineTo(-0.5, 1.0);
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      const bodyGrad = c.createLinearGradient(-7, -14, 6, -2);
+      bodyGrad.addColorStop(0, "#8c6b45");
+      bodyGrad.addColorStop(0.55, "#5c442b");
+      bodyGrad.addColorStop(1, "#382818");
+      c.fillStyle = bodyGrad;
+      c.beginPath();
+      c.ellipse(0, -7.8 + breathe, 7.2, 5.4, -0.28, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = "rgba(235, 215, 185, 0.78)";
+      c.beginPath();
+      c.ellipse(-1.2, -4.8 + breathe, 4.8, 2.6, -0.2, 0, Math.PI * 2);
+      c.fill();
+
+      const chestGrad = c.createRadialGradient(-4.5, -8.5 + breathe, 0.8, -3.5, -8.0 + breathe, 6.2);
+      chestGrad.addColorStop(0, "#ffbe55");
+      chestGrad.addColorStop(0.55, "#e07b24");
+      chestGrad.addColorStop(1, "rgba(140, 107, 69, 0)");
+      c.fillStyle = chestGrad;
+      c.beginPath();
+      c.arc(-3.5, -8.0 + breathe, 5.8, 0, Math.PI * 2);
+      c.fill();
+
+      const wingGrad = c.createLinearGradient(-2, -10, 7, -4);
+      wingGrad.addColorStop(0, "#4f3a24");
+      wingGrad.addColorStop(1, "#2b1e12");
+      c.fillStyle = wingGrad;
+      c.beginPath();
+      c.ellipse(1.6, -7.8 + breathe, 5.8, 3.0, 0.28, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = "rgba(255, 226, 160, 0.72)";
+      c.lineWidth = 0.75;
+      c.beginPath();
+      c.moveTo(-2.0, -8.5 + breathe);
+      c.quadraticCurveTo(1.8, -8.0 + breathe, 5.5, -6.2 + breathe);
+      c.moveTo(-1.2, -7.1 + breathe);
+      c.quadraticCurveTo(2.2, -6.6 + breathe, 6.0, -5.0 + breathe);
+      c.stroke();
+
+      c.save();
+      c.translate(-4.6, -13.0 + breathe);
+      c.rotate(headAngle);
+
+      const headGrad = c.createRadialGradient(0, -1, 0.5, 0, 0, 4.6);
+      headGrad.addColorStop(0, "#9e794f");
+      headGrad.addColorStop(0.7, "#63492e");
+      headGrad.addColorStop(1, "#3d2c1b");
+      c.fillStyle = headGrad;
+      c.beginPath();
+      c.arc(0, 0, 4.3, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = "rgba(255, 232, 160, 0.8)";
+      c.lineWidth = 0.8;
+      c.beginPath();
+      c.arc(0, 0, 4.0, -Math.PI * 0.85, -Math.PI * 0.2);
+      c.stroke();
+
+      c.fillStyle = "#1f140c";
+      c.beginPath();
+      c.moveTo(-3.6, -0.8);
+      c.lineTo(-8.4, 0.1);
+      c.lineTo(-3.5, 1.2);
+      c.closePath();
+      c.fill();
+
+      c.fillStyle = "#0a0a0a";
+      c.beginPath();
+      c.arc(-1.5, -0.7, 1.1, 0, Math.PI * 2);
+      c.fill();
+
+      c.fillStyle = "#ffffff";
+      c.beginPath();
+      c.arc(-1.85, -1.05, 0.45, 0, Math.PI * 2);
+      c.fill();
+
+      c.restore();
+      c.restore();
+    }
+
+    // ==========================================
+    // AVIÃO MAIOR + FAIXA ONDULANDO "saudade!"
+    // ==========================================
+    function drawAirplaneWithBanner(c, t) {
+      const prog = ((t * 0.028) + 0.35) % 1.0;
+      const totalSpan = W + 340;
+      const px = -50 + prog * totalSpan;
+      const py = H * 0.175 - prog * 18 + Math.sin(t * 0.8) * 2.0;
+
+      c.save();
+      c.translate(px, py);
+      c.rotate(-0.045);
+
+      const ropeLen = 28;
+      const bannerStartX = -18 - ropeLen;
+      const bannerW = 136;
+      const bannerH = 27;
+
+      c.strokeStyle = "rgba(255, 245, 220, 0.65)";
+      c.lineWidth = 1.1;
+      c.beginPath();
+      c.moveTo(-16, 0);
+      c.lineTo(bannerStartX, -bannerH * 0.38);
+      c.moveTo(-16, 0);
+      c.lineTo(bannerStartX, bannerH * 0.38);
+      c.stroke();
+
+      c.strokeStyle = "#d99b38";
+      c.lineWidth = 2.4;
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(bannerStartX, -bannerH * 0.44);
+      c.lineTo(bannerStartX, bannerH * 0.44);
+      c.stroke();
+
+      const segs = 28;
+      const topPts = [];
+      const botPts = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const x = bannerStartX - u * bannerW;
+        const wave = Math.sin(u * 6.5 - t * 6.2) * (1.2 + u * 3.8);
+        topPts.push({ x, y: -bannerH / 2 + wave });
+        botPts.push({ x, y: bannerH / 2 + wave });
+      }
+
+      const bannerGrad = c.createLinearGradient(bannerStartX - bannerW, 0, bannerStartX, 0);
+      bannerGrad.addColorStop(0, "rgba(255, 244, 214, 0.94)");
+      bannerGrad.addColorStop(0.5, "rgba(255, 251, 238, 0.97)");
+      bannerGrad.addColorStop(1, "rgba(255, 244, 214, 0.94)");
+
+      c.fillStyle = bannerGrad;
+      c.beginPath();
+      c.moveTo(topPts[0].x, topPts[0].y);
+      for (let i = 1; i <= segs; i++) c.lineTo(topPts[i].x, topPts[i].y);
+      const tailMidX = bannerStartX - bannerW + 8;
+      const tailMidY = (topPts[segs].y + botPts[segs].y) * 0.5;
+      c.lineTo(tailMidX, tailMidY);
+      for (let i = segs; i >= 0; i--) c.lineTo(botPts[i].x, botPts[i].y);
+      c.closePath();
+      c.fill();
+
+      c.strokeStyle = "rgba(214, 145, 42, 0.78)";
+      c.lineWidth = 1.2;
+      c.stroke();
+
+      const midWave = Math.sin(0.5 * 6.5 - t * 6.2) * (1.2 + 0.5 * 3.8);
+      const midSlope = Math.cos(0.5 * 6.5 - t * 6.2) * 0.045;
+      c.save();
+      c.translate(bannerStartX - bannerW * 0.48, midWave);
+      c.rotate(-midSlope);
+      c.font = '700 15.5px "SF Mono", "Fira Code", Menlo, Consolas, monospace';
+      c.fillStyle = "#8a2d16";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText("saudade!", 0, 0.5);
+      c.restore();
+
+      c.scale(1.68, 1.68);
+
+      c.fillStyle = "#d9c8a9";
+      c.beginPath();
+      c.moveTo(13.5, 0.4);
+      c.quadraticCurveTo(4, 3.2, -10.5, 1.8);
+      c.lineTo(-10.5, 0);
+      c.lineTo(13.5, 0);
+      c.closePath();
+      c.fill();
+
+      c.fillStyle = "#e6d8be";
+      c.beginPath();
+      c.moveTo(2.5, -0.5);
+      c.lineTo(-3.2, -10.5);
+      c.lineTo(-5.8, -10.5);
+      c.lineTo(-1.5, -0.5);
+      c.closePath();
+      c.fill();
+
+      const planeGrad = c.createLinearGradient(0, -3.5, 0, 2.5);
+      planeGrad.addColorStop(0, "#ffffff");
+      planeGrad.addColorStop(0.65, "#fff7e2");
+      planeGrad.addColorStop(1, "#e8cfa2");
+      c.fillStyle = planeGrad;
+      c.beginPath();
+      c.moveTo(14.0, 0);
+      c.quadraticCurveTo(9.5, -3.0, 2.0, -3.0);
+      c.lineTo(-10.8, -1.6);
+      c.lineTo(-10.8, 1.5);
+      c.lineTo(2.0, 2.6);
+      c.quadraticCurveTo(9.5, 2.4, 14.0, 0);
+      c.closePath();
+      c.fill();
+
+      c.strokeStyle = "#d97b24";
+      c.lineWidth = 0.85;
+      c.beginPath();
+      c.moveTo(9.2, 0.2);
+      c.lineTo(-9.8, 0.1);
+      c.stroke();
+
+      c.fillStyle = "#2b434d";
+      c.beginPath();
+      c.moveTo(10.6, -0.4);
+      c.lineTo(8.2, -1.7);
+      c.lineTo(7.5, -0.4);
+      c.closePath();
+      c.fill();
+
+      for (let wIdx = 0; wIdx < 4; wIdx++) {
+        c.fillRect(4.5 - wIdx * 2.5, -1.4, 1.2, 0.9);
+      }
+
+      c.fillStyle = "#fff8e8";
+      c.beginPath();
+      c.moveTo(-7.2, -1.2);
+      c.lineTo(-11.2, -6.2);
+      c.lineTo(-13.0, -6.2);
+      c.lineTo(-10.6, -0.8);
+      c.closePath();
+      c.fill();
+
+      const wingGrad = c.createLinearGradient(0, 0, -4, 12);
+      wingGrad.addColorStop(0, "#fffdf7");
+      wingGrad.addColorStop(1, "#dec69b");
+      c.fillStyle = wingGrad;
+      c.beginPath();
+      c.moveTo(3.0, 0.4);
+      c.lineTo(-3.5, 11.8);
+      c.lineTo(-6.2, 11.8);
+      c.lineTo(-1.6, 0.4);
+      c.closePath();
+      c.fill();
+
+      c.restore();
+    }
+
+    function paintScene(t) {
+      const horizonY = H * 0.51;
+      const sunX = W * 0.75;
+      const sunY = H * 0.40;
+
+      // 1. CÉU PROFUNDO E DOURADO NO HORIZONTE
+      const skyGrad = bctx.createLinearGradient(0, 0, 0, horizonY);
+      skyGrad.addColorStop(0, "#15242c");
+      skyGrad.addColorStop(0.32, "#2f494d");
+      skyGrad.addColorStop(0.64, "#7e7d5c");
+      skyGrad.addColorStop(0.86, "#d9a252");
+      skyGrad.addColorStop(1, "#ffe294");
+      bctx.fillStyle = skyGrad;
+      bctx.fillRect(0, 0, W, horizonY + 1);
+
+      // 2. SOL E HALO ATMOSFÉRICO
+      const sunGlow = bctx.createRadialGradient(sunX, sunY, 3, sunX, sunY, W * 0.52);
+      sunGlow.addColorStop(0, "rgba(255, 254, 238, 1)");
+      sunGlow.addColorStop(0.12, "rgba(255, 236, 158, 0.94)");
+      sunGlow.addColorStop(0.35, "rgba(245, 180, 80, 0.44)");
+      sunGlow.addColorStop(1, "rgba(245, 180, 80, 0)");
+      bctx.fillStyle = sunGlow;
+      bctx.fillRect(0, 0, W, horizonY + 35);
+
+      // Raios de sol suaves
+      bctx.save();
+      bctx.translate(sunX, sunY);
+      for (let r = 0; r < 5; r++) {
+        const rayAngle = Math.PI * 0.68 + r * 0.14 + Math.sin(t * 0.3 + r) * 0.02;
+        bctx.save();
+        bctx.rotate(rayAngle);
+        const rayGrad = bctx.createLinearGradient(0, 0, W * 0.72, 0);
+        rayGrad.addColorStop(0, "rgba(255, 242, 190, 0.15)");
+        rayGrad.addColorStop(1, "rgba(255, 242, 190, 0)");
+        bctx.fillStyle = rayGrad;
+        bctx.beginPath();
+        bctx.moveTo(0, -3);
+        bctx.lineTo(W * 0.72, -24);
+        bctx.lineTo(W * 0.72, 24);
+        bctx.lineTo(0, 3);
+        bctx.closePath();
+        bctx.fill();
+        bctx.restore();
+      }
+      bctx.restore();
+
+      // Nuvens iluminadas
+      bctx.fillStyle = "rgba(255, 228, 168, 0.18)";
+      for (let i = 0; i < 6; i++) {
+        const cx = ((W * 0.15 + i * 85 + t * (2.5 + i * 0.4)) % (W + 140)) - 70;
+        const cy = horizonY * (0.24 + (i % 3) * 0.15);
+        bctx.beginPath();
+        bctx.ellipse(cx, cy, 55 + i * 7, 7.5, 0, 0, Math.PI * 2);
+        bctx.fill();
+      }
+
+      // 3. AVIÃO MAIOR COM FAIXA "saudade!"
+      drawAirplaneWithBanner(bctx, t);
+
+      // 4. ENCOSTA COSTEIRA COM LUZINHAS
+      bctx.fillStyle = "#24332a";
+      bctx.beginPath();
+      bctx.moveTo(0, horizonY);
+      bctx.lineTo(0, horizonY - 19);
+      bctx.quadraticCurveTo(W * 0.16, horizonY - 24, W * 0.32, horizonY - 11);
+      bctx.quadraticCurveTo(W * 0.46, horizonY - 18, W * 0.58, horizonY);
+      bctx.closePath();
+      bctx.fill();
+
+      const coastLights = [[0.08, -7], [0.13, -10], [0.19, -8], [0.24, -6], [0.43, -8], [0.47, -6]];
+      coastLights.forEach(([lx, ly], idx) => {
+        const twinkle = 0.55 + 0.45 * Math.sin(t * 2.5 + idx * 1.7);
+        bctx.fillStyle = `rgba(255, 220, 110, ${twinkle})`;
+        bctx.beginPath();
+        bctx.arc(W * lx, horizonY + ly, 1.8, 0, Math.PI * 2);
+        bctx.fill();
+      });
+
+      // 5. MAR COM ONDAS E REFLEXO DOURADO
+      const seaGrad = bctx.createLinearGradient(0, horizonY, 0, H);
+      seaGrad.addColorStop(0, "#86917d");
+      seaGrad.addColorStop(0.24, "#4b686b");
+      seaGrad.addColorStop(0.65, "#283f46");
+      seaGrad.addColorStop(1, "#142126");
+      bctx.fillStyle = seaGrad;
+      bctx.fillRect(0, horizonY, W, H - horizonY);
+
+      for (let y = Math.floor(horizonY) + 2; y < H; y += 3) {
+        const depth = (y - horizonY) / (H - horizonY);
+        const waveShift = Math.sin(y * 0.22 - t * 2.5) * (3.5 + depth * 8.5);
+
+        const waveAlpha = 0.11 + Math.sin(y * 0.32 - t * 3.0) * 0.06;
+        bctx.fillStyle = `rgba(220, 240, 235, ${Math.max(0, waveAlpha)})`;
+        bctx.fillRect(0, y, W, 1.5);
+
+        const shimmerWidth = (12 + depth * 56) * (0.78 + 0.22 * Math.sin(y * 0.45 + t * 4.5));
+        const rx = sunX + waveShift;
+        const refGrad = bctx.createLinearGradient(rx - shimmerWidth, y, rx + shimmerWidth, y);
+        refGrad.addColorStop(0, "rgba(255, 225, 130, 0)");
+        refGrad.addColorStop(0.5, `rgba(255, 242, 180, ${0.80 - depth * 0.32})`);
+        refGrad.addColorStop(1, "rgba(255, 225, 130, 0)");
+        bctx.fillStyle = refGrad;
+        bctx.fillRect(rx - shimmerWidth, y, shimmerWidth * 2, 2.8);
+      }
+
+      // 6. CERCA DE MADEIRA COM LUZ DO PÔR DO SOL
+      bctx.save();
+      const rail1Y = H * 0.73;
+      const rail2Y = H * 0.85;
+
+      const drawRail = (yPos, thickness) => {
+        const g = bctx.createLinearGradient(0, yPos - thickness, 0, yPos + thickness);
+        g.addColorStop(0, "#8f6844");
+        g.addColorStop(0.3, "#543923");
+        g.addColorStop(1, "#26170c");
+        bctx.fillStyle = g;
+        bctx.beginPath();
+        bctx.moveTo(0, yPos - thickness * 0.8);
+        bctx.lineTo(W, yPos - thickness * 1.15);
+        bctx.lineTo(W, yPos + thickness * 1.15);
+        bctx.lineTo(0, yPos + thickness * 0.8);
+        bctx.closePath();
+        bctx.fill();
+      };
+      drawRail(rail1Y, 7.5);
+      drawRail(rail2Y, 8.5);
+
+      const drawPost = (pxPos, topY, width) => {
+        const g = bctx.createLinearGradient(pxPos - width / 2, 0, pxPos + width / 2, 0);
+        g.addColorStop(0, "#2b1a0e");
+        g.addColorStop(0.45, "#593c25");
+        g.addColorStop(0.85, "#87603e");
+        g.addColorStop(1, "#bd8e5c");
+        bctx.fillStyle = g;
+        bctx.fillRect(pxPos - width / 2, topY, width, H - topY);
+
+        bctx.fillStyle = "#7d5838";
+        bctx.fillRect(pxPos - width / 2, topY, width, 3.8);
+      };
+
+      drawPost(W * 0.11, H * 0.66, 15);
+
+      const postRightX = W * 0.68;
+      const postRightTopY = H * 0.66;
+      drawPost(postRightX, postRightTopY, 19);
+      bctx.restore();
+
+      // 7. PASSARINHO POUSADO NO MOURÃO DIREITO
+      drawBird(bctx, postRightX, postRightTopY, t);
+
+      // 8. JARDIM COM 4 GIRASSÓIS EM CAMADAS
+      const sunflowers = [
+        { baseX: W * 0.13, headY: H * 0.56, scale: 0.56, swayAmp: 7.5, phase: 0.9, tilt: 0.12, isHero: false },
+        { baseX: W * 0.44, headY: H * 0.54, scale: 0.68, swayAmp: 8.5, phase: 1.7, tilt: 0.08, isHero: false },
+        { baseX: W * 0.20, headY: H * 0.67, scale: 0.52, swayAmp: 6.5, phase: 2.4, tilt: -0.06, isHero: false },
+        { baseX: W * 0.29, headY: H * 0.43, scale: 1.00, swayAmp: 10.5, phase: 0.0, tilt: 0.04, isHero: true }
+      ];
+
+      const flowerPositions = sunflowers.map((cfg) => drawSunflower(bctx, cfg, t));
+
+      // 9. PARTÍCULAS DOURADAS SUBINDO DOS 4 GIRASSÓIS
+      particles.forEach((pt) => {
+        const origin = flowerPositions[pt.originIdx];
+        const prog = (t * pt.speed + pt.phase) % 1;
+        const pxPos = origin.headX + 16 + prog * (W * 0.46) + Math.sin(prog * 7 + pt.drift) * 11;
+        const pyPos = origin.headY - 12 - prog * (H * 0.42);
+        const alpha = Math.sin(prog * Math.PI);
+
+        const glow = bctx.createRadialGradient(pxPos, pyPos, 0, pxPos, pyPos, pt.size * 2.4);
+        glow.addColorStop(0, `rgba(255, 252, 220, ${alpha})`);
+        glow.addColorStop(0.5, `rgba(255, 215, 90, ${alpha * 0.68})`);
+        glow.addColorStop(1, "rgba(255, 215, 90, 0)");
+        bctx.fillStyle = glow;
+        bctx.beginPath();
+        bctx.arc(pxPos, pyPos, pt.size * 2.4, 0, Math.PI * 2);
+        bctx.fill();
+      });
+    }
+
+    function renderLoop(now) {
+      const t = now * 0.001;
+      timerLabel.textContent = `• t: ${(3.12 + (t % 60) * 0.1).toFixed(2)}s`;
+      paintScene(t);
+      requestAnimationFrame(renderLoop);
+    }
+
+    requestAnimationFrame(renderLoop);
+  </script>
+</body>
+</html>
